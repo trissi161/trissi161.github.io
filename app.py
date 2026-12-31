@@ -335,7 +335,9 @@ class SAMSDocument(FPDF):
     def heading(self, title):
         self.set_text_color(*NAVY)
         self.set_font("Helvetica", "B", 16)
-        self.multi_cell(0, 9, title.upper())
+        # multi_cell mit Breite 0 benötigt einen definierten Startpunkt.
+        self.set_x(self.l_margin)
+        self.multi_cell(self.w - self.l_margin - self.r_margin, 9, self._core_font_safe_text(title.upper()))
         self.ln(3)
 
     def metadata(self, label, value):
@@ -344,7 +346,8 @@ class SAMSDocument(FPDF):
         self.write(5, f"{label}: ")
         self.set_font("Helvetica", "", 9)
         self.set_text_color(*DARK)
-        self.multi_cell(0, 5, value)
+        self.set_x(self.l_margin)
+        self.multi_cell(self.w - self.l_margin - self.r_margin, 5, self._core_font_safe_text(value))
 
     def normalize_text(self, text):
         """Sanitisiert jeden Text direkt vor der Übergabe an FPDF.
@@ -377,7 +380,13 @@ class SAMSDocument(FPDF):
         """Setzt Latin-1-kompatiblen Fließtext mit variabler Zeilenhöhe."""
         self.set_font("Helvetica", "", 10)
         self.set_text_color(*DARK)
-        self.multi_cell(0, line_height, self._core_font_safe_text(text))
+        # Nach cell()/write()/multi_cell() kann die aktuelle X-Position am
+        # rechten Rand stehen. Deshalb vor jedem Absatz explizit zurücksetzen
+        # und die verfügbare Breite numerisch angeben.
+        self.set_x(self.l_margin)
+        usable_width = self.w - self.l_margin - self.r_margin
+        self.multi_cell(usable_width, line_height, self._core_font_safe_text(text))
+        self.set_x(self.l_margin)
         self.ln(paragraph_gap)
 
     def signature_block(self, prefix, name, title, city, document_date):
@@ -499,7 +508,8 @@ def build_hr_document(
         for section_title, section_text in contract_sections:
             pdf.set_font("Helvetica", "B", 9)
             pdf.set_text_color(*NAVY)
-            pdf.multi_cell(0, 5, section_title)
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin, 5, pdf._core_font_safe_text(section_title))
             add_paragraph(section_text)
 
     elif document_type == "Kündigung":
@@ -592,7 +602,8 @@ def build_hr_document(
             pdf.add_page()
         pdf.set_font("Helvetica", "", 9)
         pdf.set_text_color(*DARK)
-        pdf.multi_cell(0, 5, "Mit ihrer Unterschrift bestätigen beide Parteien, den Vertrag gelesen und dessen Bedingungen verstanden zu haben.")
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin, 5, "Mit ihrer Unterschrift bestätigen beide Parteien, den Vertrag gelesen und dessen Bedingungen verstanden zu haben.")
         pdf.ln(12)
         left_x, right_x = 15, 112
         sign_y = pdf.get_y() + 15
