@@ -346,6 +346,14 @@ class SAMSDocument(FPDF):
         self.set_text_color(*DARK)
         self.multi_cell(0, 5, value)
 
+    def normalize_text(self, text):
+        """Sanitisiert jeden Text direkt vor der Übergabe an FPDF.
+
+        Dadurch werden auch Überschriften, Abschnittstitel und direkte
+        cell()/multi_cell()-Aufrufe zuverlässig mit den Core-Fonts kompatibel.
+        """
+        return super().normalize_text(self._core_font_safe_text(text))
+
     @staticmethod
     def _core_font_safe_text(value):
         """Bereitet Text für die eingebauten FPDF-Schriften (Latin-1) auf.
