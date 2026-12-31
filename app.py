@@ -10,7 +10,7 @@ from fpdf.enums import XPos, YPos
 # SAMS URKUNDEN-GENERATOR
 # ============================================================
 # Hier später die öffentliche URL des SAMS-Logos eintragen.
-SAMS_LOGO_URL = "HIER_LOGO_URL_EINFUEGEN"
+SAMS_LOGO_URL = "https://r2.fivemanage.com/duNnRRRqkxrMPfikEWhQR/Bild_2026-12-13_162925354.png"
 
 # Optional: URL einer eingescannten Unterschrift eintragen.
 # Leer lassen, wenn keine Bildunterschrift verwendet werden soll.
@@ -144,6 +144,11 @@ class SAMSCertificate(FPDF):
             align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT
         )
 
+        # Schmalerer Satzspiegel für den Urkundentext.
+        # Titel und Name bleiben über die volle Breite zentriert.
+        self.set_left_margin(42)
+        self.set_right_margin(42)
+
         self.ln(7)
         self.set_font("Helvetica", "", 11)
         self.set_text_color(*DARK)
@@ -181,6 +186,10 @@ class SAMSCertificate(FPDF):
             self.set_font("Helvetica", "I", 9)
             self.set_text_color(*LIGHT_GREY)
             self.multi_cell(0, 4.5, reason.strip(), align="C")
+
+        # Standardränder für Datum und Unterschriftenbereich wiederherstellen.
+        self.set_left_margin(10)
+        self.set_right_margin(10)
 
         # Ausstellungsdatum und Unterschrift
         self.set_y(151)
