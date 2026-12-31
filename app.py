@@ -265,7 +265,6 @@ class SAMSCertificate(FPDF):
         return bytes(self.output())
 
 
-
 class SAMSDocument(FPDF):
     """Standardlayout für Personal- und Organisationsdokumente des SAMS."""
 
@@ -340,17 +339,12 @@ class SAMSDocument(FPDF):
     def heading(self, title):
         self.set_text_color(*NAVY)
         self.set_font("Helvetica", "B", 16)
-        # multi_cell mit Breite 0 benötigt einen definierten Startpunkt.
         self.set_x(self.l_margin)
         self.multi_cell(self.w - self.l_margin - self.r_margin, 9, self._core_font_safe_text(title.upper()))
         self.ln(3)
 
     def metadata(self, label, value):
-        """Gibt Metadaten in einer stabilen Label/Wert-Zeile aus.
-
-        Das Label erhält eine feste Spaltenbreite. Der Wert beginnt daneben
-        und darf bei längeren Inhalten umbrechen, ohne das Label zu überdecken.
-        """
+        """Gibt Metadaten in einer stabilen Label/Wert-Zeile aus."""
         label_width = 38
         usable_width = self.w - self.l_margin - self.r_margin
         value_width = usable_width - label_width
@@ -369,26 +363,18 @@ class SAMSDocument(FPDF):
         self.set_x(self.l_margin)
 
     def normalize_text(self, text):
-        """Sanitisiert jeden Text direkt vor der Übergabe an FPDF.
-
-        Dadurch werden auch Überschriften, Abschnittstitel und direkte
-        cell()/multi_cell()-Aufrufe zuverlässig mit den Core-Fonts kompatibel.
-        """
+        """Sanitisiert jeden Text direkt vor der Übergabe an FPDF."""
         return super().normalize_text(self._core_font_safe_text(text))
 
     @staticmethod
     def _core_font_safe_text(value):
-        """Bereitet Text für die eingebauten FPDF-Schriften (Latin-1) auf.
-
-        Umlaute bleiben erhalten; typografische Unicode-Zeichen werden durch
-        druckbare Latin-1-kompatible Entsprechungen ersetzt.
-        """
+        """Bereitet Text für die eingebauten FPDF-Schriften (Latin-1) auf."""
         replacements = {
             "“": '"', "”": '"', "„": '"', "‟": '"',
             "‘": "'", "’": "'", "‚": "'", "‛": "'",
             "–": "-", "—": "-", "−": "-",
             "•": "-", "·": "-", "…": "...",
-            " ": " ", " ": " ", " ": " ",
+            "\u00a0": " ", "\u2009": " ", "\u202f": " ",
         }
         value = str(value)
         for source, target in replacements.items():
@@ -399,9 +385,6 @@ class SAMSDocument(FPDF):
         """Setzt Latin-1-kompatiblen Fließtext mit variabler Zeilenhöhe."""
         self.set_font("Helvetica", "", 10)
         self.set_text_color(*DARK)
-        # Nach cell()/write()/multi_cell() kann die aktuelle X-Position am
-        # rechten Rand stehen. Deshalb vor jedem Absatz explizit zurücksetzen
-        # und die verfügbare Breite numerisch angeben.
         self.set_x(self.l_margin)
         usable_width = self.w - self.l_margin - self.r_margin
         self.multi_cell(usable_width, line_height, self._core_font_safe_text(text))
@@ -410,7 +393,6 @@ class SAMSDocument(FPDF):
 
     def signature_block(self, prefix, name, title, city, document_date):
         self.ln(12)
-        # Keep the signature block together where possible.
         if self.get_y() > 235:
             self.add_page()
 
@@ -467,8 +449,6 @@ def build_hr_document(
     work_schedule: str = "Die Dienstplanung erfolgt nach den betrieblichen Erfordernissen und den geltenden SAMS-Dienstanweisungen.",
 ) -> bytes:
     pdf = SAMSDocument(issuing_department=issuing_department)
-    # Kürzere Dokumente erhalten mehr vertikale Luft; längere Texte bleiben
-    # kompakter, damit der Unterschriftenblock zuverlässig auf die Seite passt.
     if document_type == "Arbeitsvertrag":
         paragraph_line_height, paragraph_gap = 5.8, 2.2
     elif document_type == "Kündigung":
@@ -615,10 +595,9 @@ def build_hr_document(
             "die zuständige Leitung beziehungsweise Personalstelle informiert."
         )
 
+    employee_signature_rect = None
+
     if document_type == "Arbeitsvertrag":
-        # Abschluss und beide Unterschriften als zusammenhängender Block.
-        # Bei zu wenig Platz wird VOR dem Block umgebrochen, niemals zwischen
-        # den einzelnen Zeilen oder Signaturfeldern.
         pdf.ln(4)
         pdf.set_font("Helvetica", "", 9)
         pdf.set_text_color(*DARK)
@@ -628,12 +607,12 @@ def build_hr_document(
         )
         usable_width = pdf.w - pdf.l_margin - pdf.r_margin
         closing_height = pdf.multi_cell(usable_width, 5, closing_text, dry_run=True, output="HEIGHT")
-        block_height = closing_height + 22
+        block_height = closing_height + 28
         if pdf.get_y() + block_height > pdf.h - pdf.b_margin:
             pdf.add_page()
         pdf.set_x(pdf.l_margin)
         pdf.multi_cell(usable_width, 5, closing_text)
-        sign_y = pdf.get_y() + 14
+        sign_y = pdf.get_y() + 18
         left_x, right_x = 18, 112
         col_width = 78
         pdf.set_draw_color(*NAVY)
@@ -662,8 +641,7 @@ def build_hr_document(
         pdf.set_xy(left_x, sign_y + 12)
         pdf.cell(col_width, 4, pdf._core_font_safe_text(f"Für das SAMS - Los Santos, {document_date.strftime('%d.%m.%Y')}"), align="C")
 
-        # Rechter Block: Arbeitnehmer. Das eigentliche ausfüllbare Feld wird
-        # nach dem FPDF-Export als AcroForm-Textfeld ergänzt.
+        # Rechter Block: Arbeitnehmer (Text unter der Linie)
         pdf.set_xy(right_x, sign_y + 2)
         pdf.set_font("Helvetica", "B", 8)
         pdf.cell(col_width, 4, pdf._core_font_safe_text(employee_name), align="C")
@@ -672,39 +650,36 @@ def build_hr_document(
         pdf.cell(col_width, 4, "Arbeitnehmer", align="C")
         pdf.set_xy(right_x, sign_y + 12)
         pdf.cell(col_width, 4, "Datum / Unterschrift", align="C")
-        employee_signature_rect = (right_x + 3, sign_y - 16, right_x + col_width - 3, sign_y - 1)
+
+        # Position des ausfüllbaren Feldes direkt über der Unterschriftenlinie (in mm)
+        employee_signature_rect = (right_x + 2, sign_y - 13, right_x + col_width - 2, sign_y - 1)
     else:
         pdf.signature_block(
             issuer_prefix, issuer_name, issuer_title, "Los Santos", document_date
         )
+
     pdf_bytes = bytes(pdf.output())
 
-    # PDF-Formularfeld: Nutzer kann die eigene Unterschrift nach dem Download
-    # in einem PDF-Reader eintragen. Das Feld verwendet Mr De Haviland, sofern
-    # der PDF-Reader die eingebettete Schrift für Formularfelder unterstützt.
-    if document_type == "Arbeitsvertrag" and fitz is not None and 'employee_signature_rect' in locals():
-        signature_font = load_signature_font()
-        if signature_font:
-            try:
-                doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                page = doc[-1]
-                font_resource = page.insert_font(fontname="MrDeHaviland", fontfile=signature_font)
-                widget = fitz.Widget()
-                widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-                widget.field_name = "employee_signature"
-                widget.field_label = "Unterschrift Arbeitnehmer"
-                widget.rect = fitz.Rect(*(coordinate * 72 / 25.4 for coordinate in employee_signature_rect))
-                widget.text_font = "MrDeHaviland"
-                widget.text_fontsize = 19
-                widget.text_color = (0.0, 0.055, 0.17)
-                widget.border_width = 0
-                widget.field_value = ""
-                page.add_widget(widget)
-                pdf_bytes = doc.tobytes(garbage=4, deflate=True)
-                doc.close()
-            except Exception:
-                # Das Dokument bleibt auch ohne interaktives Feld nutzbar.
-                pass
+    # Interaktives PDF-Formularfeld über der Arbeitnehmer-Linie einfügen.
+    # Standard-PDF-Schrift ("TiIt") verwenden, da AcroForm-Textfelder in PDF-Readern
+    # keine externen FPDF-Schriften zuverlässig unterstützen.
+    if document_type == "Arbeitsvertrag" and fitz is not None and employee_signature_rect is not None:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        page = doc[-1]
+        widget = fitz.Widget()
+        widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+        widget.field_name = "employee_signature"
+        widget.field_label = "Datum / Unterschrift Arbeitnehmer"
+        widget.rect = fitz.Rect(*(c * 72 / 25.4 for c in employee_signature_rect))
+        widget.text_font = "TiIt"
+        widget.text_fontsize = 14
+        widget.text_color = (0.0, 0.055, 0.17)
+        widget.fill_color = (0.96, 0.97, 0.99)
+        widget.border_width = 0
+        widget.field_value = ""
+        page.add_widget(widget)
+        pdf_bytes = doc.tobytes(garbage=4, deflate=True)
+        doc.close()
 
     return pdf_bytes
 
@@ -789,6 +764,11 @@ with tab_hr:
         ["Kündigung", "Abmahnung", "Suspendierung", "Arbeitsvertrag"],
         key="hr_document_type",
     )
+    if document_type == "Arbeitsvertrag" and fitz is None:
+        st.warning(
+            "Hinweis: `pymupdf` ist nicht installiert – das ausfüllbare Unterschriftsfeld "
+            "kann in diesem Zustand nicht in das PDF eingefügt werden."
+        )
     issuing_department = st.selectbox(
         "Ausstellende Stelle",
         ["Human Resources", "Command & Executive Level"],
