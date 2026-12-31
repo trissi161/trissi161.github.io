@@ -346,11 +346,12 @@ class SAMSDocument(FPDF):
         self.set_text_color(*DARK)
         self.multi_cell(0, 5, value)
 
-    def paragraph(self, text):
+    def paragraph(self, text, line_height=6.5, paragraph_gap=3.5):
+        """Setzt Fließtext mit variabler Zeilenhöhe und Absatzluft."""
         self.set_font("Helvetica", "", 10)
         self.set_text_color(*DARK)
-        self.multi_cell(0, 6, text)
-        self.ln(2)
+        self.multi_cell(0, line_height, text)
+        self.ln(paragraph_gap)
 
     def signature_block(self, prefix, name, title, city, document_date):
         self.ln(12)
@@ -406,6 +407,26 @@ def build_hr_document(
     issuing_department: str = "Human Resources",
 ) -> bytes:
     pdf = SAMSDocument(issuing_department=issuing_department)
+    # Kürzere Dokumente erhalten mehr vertikale Luft; längere Texte bleiben
+    # kompakter, damit der Unterschriftenblock zuverlässig auf die Seite passt.
+    if document_type == "Kündigung":
+        reason_length = len(reason.strip())
+        if reason_length < 180:
+            paragraph_line_height, paragraph_gap = 7.5, 6
+        elif reason_length < 450:
+            paragraph_line_height, paragraph_gap = 7, 4.5
+        else:
+            paragraph_line_height, paragraph_gap = 6.5, 3
+    else:
+        paragraph_line_height, paragraph_gap = 6.5, 3
+
+    def add_paragraph(text):
+        pdf.paragraph(
+            text,
+            line_height=paragraph_line_height,
+            paragraph_gap=paragraph_gap,
+        )
+
     pdf.add_page()
     is_female = employee_gender == "Frau"
     person_label = "Mitarbeiterin" if is_female else "Mitarbeiter"
@@ -418,20 +439,20 @@ def build_hr_document(
         pdf.metadata("Art der Kündigung", termination_kind)
         pdf.metadata("Beendigungsdatum", termination_date.strftime("%d.%m.%Y"))
         pdf.ln(7)
-        pdf.paragraph(salutation)
-        pdf.paragraph(
+        add_paragraph(salutation)
+        add_paragraph(
             f"hiermit teilt das San Andreas State Medical Services mit, dass "
             f"das mit Ihnen bestehende Dienstverhältnis {termination_kind.lower()} "
             f"zum {termination_date.strftime('%d.%m.%Y')} beendet wird."
         )
         if reason.strip():
-            pdf.paragraph(f"Begründung:\n{reason.strip()}")
-        pdf.paragraph(
+            add_paragraph(f"Begründung:\n{reason.strip()}")
+        add_paragraph(
             "Bitte stimmen Sie die Rückgabe sämtlicher überlassener Dienstmittel, "
             "Zugänge, Ausweise und Ausrüstungsgegenstände mit der zuständigen "
             "Personalstelle ab."
         )
-        pdf.paragraph(
+        add_paragraph(
             "Wir danken Ihnen für Ihre bisherige Tätigkeit und wünschen Ihnen "
             "für Ihren weiteren beruflichen und persönlichen Weg alles Gute."
         )
@@ -442,23 +463,23 @@ def build_hr_document(
         pdf.metadata("Dienststellung", employee_role or "Nicht angegeben")
         pdf.metadata("Datum des Vorfalls", incident_date.strftime("%d.%m.%Y"))
         pdf.ln(7)
-        pdf.paragraph(salutation)
-        pdf.paragraph(
+        add_paragraph(salutation)
+        add_paragraph(
             "hiermit sprechen wir Ihnen eine förmliche Abmahnung aus. "
             "Anlass hierfür ist der nachfolgend beschriebene Vorfall:"
         )
-        pdf.paragraph(incident_description.strip())
+        add_paragraph(incident_description.strip())
         if reason.strip():
-            pdf.paragraph(f"Einordnung des Vorfalls:\n{reason.strip()}")
-        pdf.paragraph(
+            add_paragraph(f"Einordnung des Vorfalls:\n{reason.strip()}")
+        add_paragraph(
             "Wir fordern Sie hiermit ausdrücklich auf, Ihr dienstliches Verhalten "
             "künftig an den geltenden Dienstanweisungen und den Anforderungen "
             "Ihrer Funktion auszurichten."
         )
-        pdf.paragraph(f"Erwartetes Verhalten:\n{expected_conduct.strip()}")
+        add_paragraph(f"Erwartetes Verhalten:\n{expected_conduct.strip()}")
         if instructions.strip():
-            pdf.paragraph(f"Weitere Anweisungen:\n{instructions.strip()}")
-        pdf.paragraph(
+            add_paragraph(f"Weitere Anweisungen:\n{instructions.strip()}")
+        add_paragraph(
             "Bei erneuten gleichartigen oder vergleichbaren Pflichtverletzungen "
             "können weitere dienstliche Maßnahmen bis hin zur Beendigung des "
             "Dienstverhältnisses folgen."
@@ -475,22 +496,22 @@ def build_hr_document(
             + (f"bis {suspension_end.strftime('%d.%m.%Y')}" if suspension_end else "bis auf Weiteres"),
         )
         pdf.ln(7)
-        pdf.paragraph(salutation)
-        pdf.paragraph(
+        add_paragraph(salutation)
+        add_paragraph(
             f"hiermit werden Sie mit Wirkung zum {document_date.strftime('%d.%m.%Y')} "
             f"{suspension_type.lower()} vom aktiven Dienstbetrieb des San Andreas "
             "State Medical Services suspendiert."
         )
         if reason.strip():
-            pdf.paragraph(f"Grund der Maßnahme:\n{reason.strip()}")
-        pdf.paragraph(
+            add_paragraph(f"Grund der Maßnahme:\n{reason.strip()}")
+        add_paragraph(
             "Während der Suspendierung sind Ihnen dienstliche Tätigkeiten und "
             "die eigenständige Wahrnehmung dienstlicher Befugnisse nur gestattet, "
             "sofern dies ausdrücklich durch die Leitung des SAMS angeordnet wird."
         )
         if instructions.strip():
-            pdf.paragraph(f"Verbindliche Anweisungen:\n{instructions.strip()}")
-        pdf.paragraph(
+            add_paragraph(f"Verbindliche Anweisungen:\n{instructions.strip()}")
+        add_paragraph(
             "Über eine Aufhebung oder Änderung dieser Maßnahme werden Sie durch "
             "die zuständige Leitung beziehungsweise Personalstelle informiert."
         )
