@@ -684,6 +684,66 @@ def build_hr_document(
     return pdf_bytes
 
 
+def apply_employee_signature_to_pdf(uploaded_pdf_bytes: bytes) -> bytes:
+    """
+    Übernimmt den ausgefüllten Arbeitnehmer-Signaturwert aus dem AcroForm-Feld,
+    ersetzt das Feld durch echte Mr-De-Haviland-Schrift und gibt das finale PDF zurück.
+    """
+    if fitz is None:
+        raise RuntimeError("PyMuPDF ist nicht installiert.")
+
+    signature_font_path = load_signature_font()
+    if not signature_font_path:
+        raise RuntimeError("Die Schriftart Mr De Haviland konnte nicht geladen werden.")
+
+    doc = fitz.open(stream=uploaded_pdf_bytes, filetype="pdf")
+    found = False
+
+    try:
+        for page in doc:
+            widgets = list(page.widgets() or [])
+            for widget in widgets:
+                if widget.field_name != "employee_signature":
+                    continue
+
+                signature_text = (widget.field_value or "").strip()
+                if not signature_text:
+                    raise ValueError("Das Unterschriftsfeld ist leer. Bitte zuerst die Unterschrift eintragen und das PDF speichern.")
+
+                rect = fitz.Rect(widget.rect)
+                page.delete_widget(widget)
+
+                page.insert_font(fontname="SAMSsig", fontfile=signature_font_path)
+                # Etwas Innenabstand, damit die Handschrift nicht an die Feldränder stößt.
+                signature_rect = fitz.Rect(rect.x0 + 2, rect.y0, rect.x1 - 2, rect.y1)
+                result = page.insert_textbox(
+                    signature_rect,
+                    signature_text,
+                    fontname="SAMSsig",
+                    fontsize=19,
+                    color=(0.0, 0.055, 0.17),
+                    align=fitz.TEXT_ALIGN_CENTER,
+                )
+                if result < 0:
+                    # Bei längeren Namen kleinere Schriftgröße verwenden.
+                    page.insert_textbox(
+                        signature_rect,
+                        signature_text,
+                        fontname="SAMSsig",
+                        fontsize=14,
+                        color=(0.0, 0.055, 0.17),
+                        align=fitz.TEXT_ALIGN_CENTER,
+                    )
+                found = True
+
+        if not found:
+            raise ValueError("Im hochgeladenen PDF wurde kein Arbeitnehmer-Unterschriftsfeld gefunden.")
+
+        return doc.tobytes(garbage=4, deflate=True)
+    finally:
+        doc.close()
+
+
 # ============================================================
 # STREAMLIT-OBERFLÄCHE
 # ============================================================
@@ -918,3 +978,38 @@ with tab_hr:
             mime="application/pdf",
             key="download_hr_document",
         )
+
+
+    if document_type == "Arbeitsvertrag" and fitz is not None:
+        st.divider()
+        st.subheader("Arbeitnehmerunterschrift")
+        st.caption(
+            "Arbeitsvertrag herunterladen, das Unterschriftsfeld im PDF ausfüllen und "
+            "das gespeicherte PDF hier wieder hochladen. Die eingetragene Unterschrift "
+            "wird anschließend in Mr De Haviland umgewandelt."
+        )
+        signed_contract = st.file_uploader(
+            "Ausgefüllten Arbeitsvertrag hochladen",
+            type=["pdf"],
+            key="signed_contract_upload",
+        )
+        if signed_contract is not None and st.button(
+            "Unterschrift in Mr De Haviland übernehmen",
+            type="primary",
+            key="convert_employee_signature",
+        ):
+            try:
+                final_contract = apply_employee_signature_to_pdf(signed_contract.getvalue())
+                st.session_state["sams_final_contract"] = final_contract
+                st.success("Die Arbeitnehmerunterschrift wurde in Mr De Haviland übernommen.")
+            except Exception as exc:
+                st.error(str(exc))
+
+        if "sams_final_contract" in st.session_state:
+            st.download_button(
+                "Finalen Arbeitsvertrag herunterladen",
+                data=st.session_state["sams_final_contract"],
+                file_name="SAMS_Arbeitsvertrag_final.pdf",
+                mime="application/pdf",
+                key="download_final_contract",
+            )
