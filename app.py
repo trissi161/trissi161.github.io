@@ -149,9 +149,12 @@ class SAMSCertificate(FPDF):
         self.set_text_color(*DARK)
         self.multi_cell(
             0, 6,
-            "Auf Grundlage der dienstlichen Entscheidung der Leitung des "
-            "San Andreas State Medical Services wird hiermit die Beförderung "
-            "zur nachfolgend genannten Dienststellung ausgesprochen.",
+            (
+                f"{recipient}, geboren am {birth_date.strftime('%d.%m.%Y')}, "
+                "wird gemäß der Befugnis des Chief of Medical Service und "
+                "aufgrund der fachlichen Eignung für die Tätigkeit im "
+                "San Andreas State Medical Services zum folgenden Rang befördert:"
+            ),
             align="C",
         )
 
@@ -160,12 +163,16 @@ class SAMSCertificate(FPDF):
         self.set_text_color(*NAVY)
         self.cell(0, 12, rank.upper(), align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-        self.ln(2)
+        self.ln(3)
         self.set_font("Helvetica", "", 9.5)
         self.set_text_color(*DARK)
         self.multi_cell(
             0, 5,
-            f"Die Beförderung erfolgt gemäß {legal_basis}.",
+            (
+                f"Die Beförderung erfolgt gemäß {legal_basis} und berechtigt "
+                "zur Wahrnehmung der mit diesem Rang verbundenen Aufgaben "
+                "im San Andreas State Medical Services."
+            ),
             align="C",
         )
 
@@ -227,23 +234,10 @@ group = st.selectbox("Dienstbereich", list(RANK_GROUPS.keys()))
 rank = st.selectbox("Neuer Rang", RANK_GROUPS[group])
 
 # Rechtsgrundlage wird passend zum gewählten Dienstbereich/Rang angezeigt.
-if group == "Command & Executive Level":
-    command_basis_choice = st.selectbox(
-        "Rechtsgrundlage der medizinischen Qualifikation",
-        [
-            "Medical Act, Part 1, Title 3, Abs. 1",
-            "Medical Act, Part 1, Title 3, Abs. 2",
-        ],
-        help=(
-            "Die Leitungsfunktion selbst wird im Medical Act nicht separat "
-            "geregelt. Wähle hier die Grundlage der medizinischen Qualifikation."
-        ),
-    )
-    legal_basis = command_basis_choice
-elif group == "Hospital Medical Staff" and rank in DOCTOR_RANKS:
-    legal_basis = "Medical Act, Part 1, Title 3, Abs. 2"
+if group == "Hospital Medical Staff" and rank in DOCTOR_RANKS:
+    legal_basis = "San Andreas Medical Act, Part 1, Title 3, Abs. 2"
 else:
-    legal_basis = "Medical Act, Part 1, Title 3, Abs. 1"
+    legal_basis = "San Andreas Medical Act, Part 1, Title 3, Abs. 1"
 
 st.info(f"Rechtsgrundlage für diese Auswahl: **{legal_basis}**")
 
