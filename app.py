@@ -299,7 +299,6 @@ with st.form("certificate_form"):
     issuer_prefix = issuer_col1.text_input("Titel", placeholder="z. B. Dr. med.")
     issuer_name = issuer_col2.text_input("Name des Ausstellers", value="")
     issuer_title = st.text_input("Dienststellung des Ausstellers", value="Chief of Medical Service")
-    )
 
     submitted = st.form_submit_button("Urkunde generieren", type="primary")
 
