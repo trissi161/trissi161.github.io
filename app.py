@@ -7,6 +7,11 @@ from datetime import date
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+try:
+    import fitz  # PyMuPDF: PDF-Formularfelder für die Arbeitnehmer-Unterschrift
+except ImportError:
+    fitz = None
+
 
 # ============================================================
 # SAMS URKUNDEN-GENERATOR
@@ -636,7 +641,18 @@ def build_hr_document(
         pdf.line(left_x, sign_y, left_x + col_width, sign_y)
         pdf.line(right_x, sign_y, right_x + col_width, sign_y)
 
-        # Linker Block: SAMS-Vertretung
+        # Linker Block: SAMS-Vertretung mit automatisch erzeugter Handschrift.
+        issuer_signature_font = load_signature_font()
+        if issuer_signature_font:
+            try:
+                pdf.add_font("MrDeHaviland", "", issuer_signature_font)
+                pdf.set_xy(left_x + 5, sign_y - 17)
+                pdf.set_font("MrDeHaviland", "", 25)
+                pdf.set_text_color(*NAVY)
+                pdf.cell(col_width - 10, 15, pdf._core_font_safe_text(issuer_name), align="C")
+            except Exception:
+                pass
+
         pdf.set_xy(left_x, sign_y + 2)
         pdf.set_font("Helvetica", "B", 8)
         pdf.cell(col_width, 4, pdf._core_font_safe_text(f"{issuer_prefix} {issuer_name}".strip()), align="C")
@@ -646,7 +662,8 @@ def build_hr_document(
         pdf.set_xy(left_x, sign_y + 12)
         pdf.cell(col_width, 4, pdf._core_font_safe_text(f"Für das SAMS - Los Santos, {document_date.strftime('%d.%m.%Y')}"), align="C")
 
-        # Rechter Block: Arbeitnehmer
+        # Rechter Block: Arbeitnehmer. Das eigentliche ausfüllbare Feld wird
+        # nach dem FPDF-Export als AcroForm-Textfeld ergänzt.
         pdf.set_xy(right_x, sign_y + 2)
         pdf.set_font("Helvetica", "B", 8)
         pdf.cell(col_width, 4, pdf._core_font_safe_text(employee_name), align="C")
@@ -655,11 +672,41 @@ def build_hr_document(
         pdf.cell(col_width, 4, "Arbeitnehmer", align="C")
         pdf.set_xy(right_x, sign_y + 12)
         pdf.cell(col_width, 4, "Datum / Unterschrift", align="C")
+        employee_signature_rect = (right_x + 3, sign_y - 16, right_x + col_width - 3, sign_y - 1)
     else:
         pdf.signature_block(
             issuer_prefix, issuer_name, issuer_title, "Los Santos", document_date
         )
-    return bytes(pdf.output())
+    pdf_bytes = bytes(pdf.output())
+
+    # PDF-Formularfeld: Nutzer kann die eigene Unterschrift nach dem Download
+    # in einem PDF-Reader eintragen. Das Feld verwendet Mr De Haviland, sofern
+    # der PDF-Reader die eingebettete Schrift für Formularfelder unterstützt.
+    if document_type == "Arbeitsvertrag" and fitz is not None and 'employee_signature_rect' in locals():
+        signature_font = load_signature_font()
+        if signature_font:
+            try:
+                doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                page = doc[-1]
+                font_resource = page.insert_font(fontname="MrDeHaviland", fontfile=signature_font)
+                widget = fitz.Widget()
+                widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+                widget.field_name = "employee_signature"
+                widget.field_label = "Unterschrift Arbeitnehmer"
+                widget.rect = fitz.Rect(*(coordinate * 72 / 25.4 for coordinate in employee_signature_rect))
+                widget.text_font = "MrDeHaviland"
+                widget.text_fontsize = 19
+                widget.text_color = (0.0, 0.055, 0.17)
+                widget.border_width = 0
+                widget.field_value = ""
+                page.add_widget(widget)
+                pdf_bytes = doc.tobytes(garbage=4, deflate=True)
+                doc.close()
+            except Exception:
+                # Das Dokument bleibt auch ohne interaktives Feld nutzbar.
+                pass
+
+    return pdf_bytes
 
 
 # ============================================================
