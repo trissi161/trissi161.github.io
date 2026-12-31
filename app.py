@@ -341,13 +341,27 @@ class SAMSDocument(FPDF):
         self.ln(3)
 
     def metadata(self, label, value):
+        """Gibt Metadaten in einer stabilen Label/Wert-Zeile aus.
+
+        Das Label erhält eine feste Spaltenbreite. Der Wert beginnt daneben
+        und darf bei längeren Inhalten umbrechen, ohne das Label zu überdecken.
+        """
+        label_width = 38
+        usable_width = self.w - self.l_margin - self.r_margin
+        value_width = usable_width - label_width
+        start_x = self.l_margin
+        start_y = self.get_y()
+
+        self.set_xy(start_x, start_y)
         self.set_font("Helvetica", "B", 9)
         self.set_text_color(*NAVY)
-        self.write(5, f"{label}: ")
+        self.cell(label_width, 5, self._core_font_safe_text(f"{label}:"))
+
+        self.set_xy(start_x + label_width, start_y)
         self.set_font("Helvetica", "", 9)
         self.set_text_color(*DARK)
+        self.multi_cell(value_width, 5, self._core_font_safe_text(value or "-"))
         self.set_x(self.l_margin)
-        self.multi_cell(self.w - self.l_margin - self.r_margin, 5, self._core_font_safe_text(value))
 
     def normalize_text(self, text):
         """Sanitisiert jeden Text direkt vor der Übergabe an FPDF.
