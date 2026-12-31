@@ -264,10 +264,11 @@ class SAMSCertificate(FPDF):
 class SAMSDocument(FPDF):
     """Standardlayout für Personal- und Organisationsdokumente des SAMS."""
 
-    def __init__(self):
+    def __init__(self, issuing_department="Human Resources"):
         super().__init__(orientation="P", unit="mm", format="A4")
         self.set_auto_page_break(auto=True, margin=25)
         self.document_title = ""
+        self.issuing_department = issuing_department
 
     def header(self):
         # Briefkopf nach dem bereitgestellten SAMS-Beispiel:
@@ -291,22 +292,22 @@ class SAMSDocument(FPDF):
         self.set_xy(34, 10)
         self.set_text_color(*NAVY)
         self.set_font("Helvetica", "B", 13)
-        self.cell(115, 7, "Human Resources / Command & Executive Level")
+        self.cell(112, 7, self.issuing_department)
 
-        self.set_xy(34, 18)
-        self.set_text_color(*NAVY)
-        self.set_font("Helvetica", "", 7.5)
-        self.cell(115, 5, "Personalabteilung  |  Offizielle Personalangelegenheit")
-
-        self.set_xy(148, 6)
+        # Kontaktdaten unverändert nach dem Referenzbriefkopf.
+        self.set_xy(145, 3.5)
         self.set_text_color(*DARK)
         self.set_font("Helvetica", "B", 7)
-        self.cell(47, 4, "Los Santos, San Andreas", align="R")
-        self.set_xy(148, 11)
+        self.cell(50, 3.5, "Elgin Avenue · Pillbox Hill", align="R")
+        self.set_xy(145, 7)
         self.set_font("Helvetica", "", 7)
-        self.cell(47, 4, "records@sams.gov", align="R")
-        self.set_xy(148, 16)
-        self.cell(47, 4, "www.sams.gov", align="R")
+        self.cell(50, 3.5, "Los Santos, SA 90014", align="R")
+        self.set_xy(145, 10.5)
+        self.cell(50, 3.5, "Tel: (555) 010-9110 · Fax: (555) 010-9119", align="R")
+        self.set_xy(145, 14)
+        self.cell(50, 3.5, "E-Mail: records@sams.gov · Fax: 2689000142", align="R")
+        self.set_xy(145, 17.5)
+        self.cell(50, 3.5, "www.sams.gov", align="R")
 
         self.set_draw_color(*NAVY)
         self.set_line_width(0.65)
@@ -398,8 +399,9 @@ def build_hr_document(
     suspension_end: date | None = None,
     suspension_type: str = "",
     instructions: str = "",
+    issuing_department: str = "Human Resources",
 ) -> bytes:
-    pdf = SAMSDocument()
+    pdf = SAMSDocument(issuing_department=issuing_department)
     pdf.add_page()
 
     if document_type == "Kündigung":
@@ -572,6 +574,11 @@ with tab_hr:
         ["Kündigung", "Abmahnung", "Suspendierung"],
         key="hr_document_type",
     )
+    issuing_department = st.selectbox(
+        "Ausstellende Stelle",
+        ["Human Resources", "Command & Executive Level"],
+        key="hr_issuing_department",
+    )
 
     with st.form("hr_document_form"):
         st.subheader("Betroffene Person")
@@ -678,6 +685,7 @@ with tab_hr:
                 suspension_end=suspension_end,
                 suspension_type=suspension_type,
                 instructions=instructions,
+                issuing_department=issuing_department,
             )
             safe_name = employee_name.strip().replace(" ", "_")
             st.session_state["sams_hr_pdf"] = hr_pdf
