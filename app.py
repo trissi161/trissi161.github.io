@@ -319,7 +319,6 @@ if submitted:
             issuer_prefix=issuer_prefix.strip(),
             issuer_name=issuer_name.strip(),
             issuer_title=issuer_title.strip(),
-            reason=reason,
         )
 
         st.session_state["sams_pdf"] = pdf_bytes
