@@ -346,11 +346,30 @@ class SAMSDocument(FPDF):
         self.set_text_color(*DARK)
         self.multi_cell(0, 5, value)
 
+    @staticmethod
+    def _core_font_safe_text(value):
+        """Bereitet Text für die eingebauten FPDF-Schriften (Latin-1) auf.
+
+        Umlaute bleiben erhalten; typografische Unicode-Zeichen werden durch
+        druckbare Latin-1-kompatible Entsprechungen ersetzt.
+        """
+        replacements = {
+            "“": '"', "”": '"', "„": '"', "‟": '"',
+            "‘": "'", "’": "'", "‚": "'", "‛": "'",
+            "–": "-", "—": "-", "−": "-",
+            "•": "-", "·": "-", "…": "...",
+            " ": " ", " ": " ", " ": " ",
+        }
+        value = str(value)
+        for source, target in replacements.items():
+            value = value.replace(source, target)
+        return value.encode("latin-1", errors="replace").decode("latin-1")
+
     def paragraph(self, text, line_height=6.5, paragraph_gap=3.5):
-        """Setzt Fließtext mit variabler Zeilenhöhe und Absatzluft."""
+        """Setzt Latin-1-kompatiblen Fließtext mit variabler Zeilenhöhe."""
         self.set_font("Helvetica", "", 10)
         self.set_text_color(*DARK)
-        self.multi_cell(0, line_height, text)
+        self.multi_cell(0, line_height, self._core_font_safe_text(text))
         self.ln(paragraph_gap)
 
     def signature_block(self, prefix, name, title, city, document_date):
