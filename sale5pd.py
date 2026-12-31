@@ -7,6 +7,11 @@ from datetime import date
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+try:
+    import fitz  # PyMuPDF: PDF-Formularfelder für die Arbeitnehmer-Unterschrift
+except ImportError:
+    fitz = None
+
 
 # ============================================================
 # SAMS URKUNDEN-GENERATOR
@@ -260,7 +265,6 @@ class SAMSCertificate(FPDF):
         return bytes(self.output())
 
 
-
 class SAMSDocument(FPDF):
     """Standardlayout für Personal- und Organisationsdokumente des SAMS."""
 
@@ -335,27 +339,60 @@ class SAMSDocument(FPDF):
     def heading(self, title):
         self.set_text_color(*NAVY)
         self.set_font("Helvetica", "B", 16)
-        self.multi_cell(0, 9, title.upper())
+        self.set_x(self.l_margin)
+        self.multi_cell(self.w - self.l_margin - self.r_margin, 9, self._core_font_safe_text(title.upper()))
         self.ln(3)
 
     def metadata(self, label, value):
+        """Gibt Metadaten in einer stabilen Label/Wert-Zeile aus."""
+        label_width = 38
+        usable_width = self.w - self.l_margin - self.r_margin
+        value_width = usable_width - label_width
+        start_x = self.l_margin
+        start_y = self.get_y()
+
+        self.set_xy(start_x, start_y)
         self.set_font("Helvetica", "B", 9)
         self.set_text_color(*NAVY)
-        self.write(5, f"{label}: ")
+        self.cell(label_width, 5, self._core_font_safe_text(f"{label}:"))
+
+        self.set_xy(start_x + label_width, start_y)
         self.set_font("Helvetica", "", 9)
         self.set_text_color(*DARK)
-        self.multi_cell(0, 5, value)
+        self.multi_cell(value_width, 5, self._core_font_safe_text(value or "-"))
+        self.set_x(self.l_margin)
+
+    def normalize_text(self, text):
+        """Sanitisiert jeden Text direkt vor der Übergabe an FPDF."""
+        return super().normalize_text(self._core_font_safe_text(text))
+
+    @staticmethod
+    def _core_font_safe_text(value):
+        """Bereitet Text für die eingebauten FPDF-Schriften (Latin-1) auf."""
+        replacements = {
+            "“": '"', "”": '"', "„": '"', "‟": '"',
+            "‘": "'", "’": "'", "‚": "'", "‛": "'",
+            "–": "-", "—": "-", "−": "-",
+            "•": "-", "·": "-", "…": "...",
+            "\u00a0": " ", "\u2009": " ", "\u202f": " ",
+        }
+        value = str(value)
+        for source, target in replacements.items():
+            value = value.replace(source, target)
+        return value.encode("latin-1", errors="replace").decode("latin-1")
 
     def paragraph(self, text, line_height=6.5, paragraph_gap=3.5):
-        """Setzt Fließtext mit variabler Zeilenhöhe und Absatzluft."""
+        """Setzt Latin-1-kompatiblen Fließtext mit variabler Zeilenhöhe."""
         self.set_font("Helvetica", "", 10)
         self.set_text_color(*DARK)
-        self.multi_cell(0, line_height, text)
+        self.set_x(self.l_margin)
+        usable_width = self.w - self.l_margin - self.r_margin
+        self.multi_cell(usable_width, line_height, self._core_font_safe_text(text))
+        self.set_x(self.l_margin)
         self.ln(paragraph_gap)
 
     def signature_block(self, prefix, name, title, city, document_date):
         self.ln(12)
-        # Keep the signature block together where possible.
         if self.get_y() > 235:
             self.add_page()
 
@@ -405,11 +442,16 @@ def build_hr_document(
     suspension_type: str = "",
     instructions: str = "",
     issuing_department: str = "Human Resources",
+    employment_start: date | None = None,
+    employment_term: str = "unbefristet",
+    probation_days: int = 14,
+    compensation: str = "gemäß den jeweils geltenden SAMS-Vergütungsregelungen",
+    work_schedule: str = "Die Dienstplanung erfolgt nach den betrieblichen Erfordernissen und den geltenden SAMS-Dienstanweisungen.",
 ) -> bytes:
     pdf = SAMSDocument(issuing_department=issuing_department)
-    # Kürzere Dokumente erhalten mehr vertikale Luft; längere Texte bleiben
-    # kompakter, damit der Unterschriftenblock zuverlässig auf die Seite passt.
-    if document_type == "Kündigung":
+    if document_type == "Arbeitsvertrag":
+        paragraph_line_height, paragraph_gap = 5.8, 2.2
+    elif document_type == "Kündigung":
         reason_length = len(reason.strip())
         if reason_length < 180:
             paragraph_line_height, paragraph_gap = 7.5, 6
@@ -432,7 +474,44 @@ def build_hr_document(
     person_label = "Mitarbeiterin" if is_female else "Mitarbeiter"
     salutation = f"Sehr geehrte Frau {employee_name}," if is_female else f"Sehr geehrter Herr {employee_name},"
 
-    if document_type == "Kündigung":
+    if document_type == "Arbeitsvertrag":
+        pdf.heading("Employment Agreement / Arbeitsvertrag")
+        pdf.metadata("Arbeitgeber", "San Andreas State Medical Services (SAMS)")
+        pdf.metadata("Arbeitnehmer", employee_name)
+        pdf.metadata("Anrede", employee_gender)
+        pdf.metadata("Dienststellung", employee_role or "Nach gesonderter Zuweisung")
+        pdf.metadata("Beginn", (employment_start or document_date).strftime("%d.%m.%Y"))
+        pdf.metadata("Vertragsdauer", employment_term)
+        pdf.ln(3)
+        add_paragraph("zwischen dem San Andreas State Medical Services (nachfolgend „Arbeitgeber“) und der oben genannten Person (nachfolgend „Arbeitnehmer“) wird folgender Dienst- und Arbeitsvertrag geschlossen:")
+
+        contract_sections = [
+            ("§ 1 – Gegenstand und Dauer", f"Das Beschäftigungsverhältnis beginnt am {(employment_start or document_date).strftime('%d.%m.%Y')} und wird {employment_term} geschlossen. Änderungen bedürfen der schriftlichen Bestätigung durch die zuständige Stelle des SAMS."),
+            ("§ 2 – Tätigkeit und Dienstbereich", f"Der Arbeitnehmer wird in der Funktion „{employee_role or 'gemäß gesonderter Zuweisung'}“ beschäftigt. Die konkrete Zuweisung zu einer Dienststelle, Station oder Einheit erfolgt durch das SAMS. Der Arbeitnehmer kann im Rahmen seiner Qualifikation und dienstlichen Befugnisse an anderen SAMS-Standorten eingesetzt werden."),
+            ("§ 3 – Probezeit", f"Die ersten {probation_days} Tage des Beschäftigungsverhältnisses gelten als Probezeit. Während dieser Zeit kann das Beschäftigungsverhältnis von beiden Parteien nach Maßgabe der geltenden SAMS-Regelungen beendet werden."),
+            ("§ 4 – Dienstzeit und Verfügbarkeit", work_schedule),
+            ("§ 5 – Vergütung", f"Die Vergütung richtet sich nach der für die jeweilige Funktion geltenden SAMS-Vergütungsregelung. Vereinbarte Vergütung bzw. individuelle Ergänzungen: {compensation}."),
+            ("§ 6 – Aufgaben und Weisungsbefugnis", "Der Arbeitnehmer verpflichtet sich, die übertragenen Aufgaben gewissenhaft, professionell und im Rahmen seiner Ausbildung, Qualifikation sowie dienstlichen Befugnisse auszuführen. Rechtmäßige dienstliche Anweisungen der zuständigen Vorgesetzten sind zu befolgen."),
+            ("§ 7 – Qualifikation und Fortbildung", "Der Arbeitnehmer hat erforderliche Qualifikationen und Berechtigungen aufrechtzuerhalten und an angeordneten oder genehmigten Fortbildungen teilzunehmen. Tätigkeiten, für die eine besondere Zulassung erforderlich ist, dürfen nur mit entsprechender Berechtigung ausgeübt werden."),
+            ("§ 8 – Dienstmittel und Fahrzeuge", "Überlassene Ausrüstung, Schlüssel, Ausweise, Kommunikationsmittel und Fahrzeuge dürfen nur dienstlich und gemäß den einschlägigen SAMS-Anweisungen verwendet werden. Schäden oder Verluste sind unverzüglich zu melden."),
+            ("§ 9 – Verhalten und Auftreten", "Der Arbeitnehmer wahrt gegenüber Patienten, Kollegen und anderen Stellen ein professionelles und respektvolles Auftreten und beachtet die geltenden Verhaltens-, Uniform- und Einsatzvorschriften des SAMS."),
+            ("§ 10 – Vertraulichkeit und Datenschutz", "Patienteninformationen, interne Vorgänge und nicht öffentliche Informationen sind vertraulich zu behandeln. Eine Weitergabe oder Veröffentlichung ist nur zulässig, wenn sie dienstlich autorisiert ist und den geltenden SAMS-Vorschriften entspricht. Diese Pflicht gilt auch nach Ende des Beschäftigungsverhältnisses fort."),
+            ("§ 11 – Nebentätigkeiten und Interessenkonflikte", "Nebentätigkeiten oder Tätigkeiten, die zu einem Interessenkonflikt mit dem SAMS führen können, sind der zuständigen Leitung vor Aufnahme anzuzeigen und bedürfen, soweit vorgesehen, einer Genehmigung."),
+            ("§ 12 – Abwesenheit und Dienstunfähigkeit", "Abwesenheiten und die voraussichtliche Dauer einer Dienstunfähigkeit sind der zuständigen Führungskraft oder Personalstelle unverzüglich mitzuteilen. Weitere Nachweise können nach den geltenden SAMS-Regelungen verlangt werden."),
+            ("§ 13 – Dienstkleidung und Sicherheit", "Die vorgeschriebene Dienstkleidung und persönliche Schutzausrüstung ist entsprechend der jeweiligen Funktion zu tragen. Sicherheits-, Hygiene- und Einsatzvorschriften sind jederzeit einzuhalten."),
+            ("§ 14 – Öffentliches Auftreten und soziale Medien", "Fotos, Videos oder Informationen aus Einsätzen, von Patienten oder aus nicht öffentlichen SAMS-Bereichen dürfen ohne ausdrückliche Genehmigung nicht veröffentlicht werden. Der Arbeitnehmer hat die Reputation und Vertraulichkeit des SAMS zu wahren."),
+            ("§ 15 – Beendigung des Beschäftigungsverhältnisses", "Das Beschäftigungsverhältnis kann durch beide Parteien nach Maßgabe der geltenden SAMS-Regelungen beendet werden. Eine Beendigung ist der jeweils anderen Partei in dokumentierter Form mitzuteilen. Das Recht zu außerordentlichen Maßnahmen aus wichtigem Grund bleibt unberührt."),
+            ("§ 16 – Rückgabe von Eigentum", "Bei Beendigung oder auf Aufforderung sind sämtliche überlassenen Dienstmittel, Unterlagen, Schlüssel, Ausweise, Ausrüstungsgegenstände und Fahrzeuge unverzüglich zurückzugeben. Dienstliche Zugänge können entzogen werden."),
+            ("§ 17 – Änderungen und Schlussbestimmungen", "Ergänzungen und Änderungen dieses Vertrages sollen schriftlich festgehalten und von beiden Parteien bestätigt werden. Sollte eine einzelne Bestimmung nicht durchführbar sein, bleiben die übrigen Bestimmungen davon unberührt. Es gelten die einschlägigen Regelungen des Staates San Andreas sowie die gültigen internen SAMS-Vorschriften.")
+        ]
+        for section_title, section_text in contract_sections:
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.set_text_color(*NAVY)
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin, 5, pdf._core_font_safe_text(section_title))
+            add_paragraph(section_text)
+
+    elif document_type == "Kündigung":
         pdf.heading("Kündigung des Dienstverhältnisses")
         pdf.metadata(person_label, employee_name)
         pdf.metadata("Dienststellung", employee_role or "Nicht angegeben")
@@ -516,10 +595,93 @@ def build_hr_document(
             "die zuständige Leitung beziehungsweise Personalstelle informiert."
         )
 
-    pdf.signature_block(
-        issuer_prefix, issuer_name, issuer_title, "Los Santos", document_date
-    )
-    return bytes(pdf.output())
+    employee_signature_rect = None
+
+    if document_type == "Arbeitsvertrag":
+        pdf.ln(4)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(*DARK)
+        closing_text = pdf._core_font_safe_text(
+            "Mit ihrer Unterschrift bestätigen beide Parteien, den Vertrag gelesen "
+            "und dessen Bedingungen verstanden zu haben."
+        )
+        usable_width = pdf.w - pdf.l_margin - pdf.r_margin
+        closing_height = pdf.multi_cell(usable_width, 5, closing_text, dry_run=True, output="HEIGHT")
+        block_height = closing_height + 28
+        if pdf.get_y() + block_height > pdf.h - pdf.b_margin:
+            pdf.add_page()
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(usable_width, 5, closing_text)
+        sign_y = pdf.get_y() + 18
+        left_x, right_x = 18, 112
+        col_width = 78
+        pdf.set_draw_color(*NAVY)
+        pdf.set_line_width(0.35)
+        pdf.line(left_x, sign_y, left_x + col_width, sign_y)
+        pdf.line(right_x, sign_y, right_x + col_width, sign_y)
+
+        # Linker Block: SAMS-Vertretung mit automatisch erzeugter Handschrift.
+        issuer_signature_font = load_signature_font()
+        if issuer_signature_font:
+            try:
+                pdf.add_font("MrDeHaviland", "", issuer_signature_font)
+                pdf.set_xy(left_x + 5, sign_y - 17)
+                pdf.set_font("MrDeHaviland", "", 25)
+                pdf.set_text_color(*NAVY)
+                pdf.cell(col_width - 10, 15, pdf._core_font_safe_text(issuer_name), align="C")
+            except Exception:
+                pass
+
+        pdf.set_xy(left_x, sign_y + 2)
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(f"{issuer_prefix} {issuer_name}".strip()), align="C")
+        pdf.set_xy(left_x, sign_y + 7)
+        pdf.set_font("Helvetica", "", 8)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(issuer_title), align="C")
+        pdf.set_xy(left_x, sign_y + 12)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(f"Für das SAMS - Los Santos, {document_date.strftime('%d.%m.%Y')}"), align="C")
+
+        # Rechter Block: Arbeitnehmer (Text unter der Linie)
+        pdf.set_xy(right_x, sign_y + 2)
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(employee_name), align="C")
+        pdf.set_xy(right_x, sign_y + 7)
+        pdf.set_font("Helvetica", "", 8)
+        pdf.cell(col_width, 4, "Arbeitnehmer", align="C")
+        pdf.set_xy(right_x, sign_y + 12)
+        pdf.cell(col_width, 4, "Datum / Unterschrift", align="C")
+
+        # Position des ausfüllbaren Feldes direkt über der Unterschriftenlinie (in mm)
+        employee_signature_rect = (right_x + 2, sign_y - 13, right_x + col_width - 2, sign_y - 1)
+    else:
+        pdf.signature_block(
+            issuer_prefix, issuer_name, issuer_title, "Los Santos", document_date
+        )
+
+    pdf_bytes = bytes(pdf.output())
+
+    # Interaktives PDF-Formularfeld über der Arbeitnehmer-Linie einfügen.
+    # Standard-PDF-Schrift ("TiIt") verwenden, da AcroForm-Textfelder in PDF-Readern
+    # keine externen FPDF-Schriften zuverlässig unterstützen.
+    if document_type == "Arbeitsvertrag" and fitz is not None and employee_signature_rect is not None:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        page = doc[-1]
+        widget = fitz.Widget()
+        widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+        widget.field_name = "employee_signature"
+        widget.field_label = "Datum / Unterschrift Arbeitnehmer"
+        widget.rect = fitz.Rect(*(c * 72 / 25.4 for c in employee_signature_rect))
+        widget.text_font = "TiIt"
+        widget.text_fontsize = 14
+        widget.text_color = (0.0, 0.055, 0.17)
+        widget.fill_color = (0.96, 0.97, 0.99)
+        widget.border_width = 0
+        widget.field_value = ""
+        page.add_widget(widget)
+        pdf_bytes = doc.tobytes(garbage=4, deflate=True)
+        doc.close()
+
+    return pdf_bytes
 
 
 # ============================================================
@@ -599,9 +761,14 @@ with tab_hr:
     st.caption("Kündigung, Abmahnung und Suspendierung")
     document_type = st.selectbox(
         "Dokumenttyp",
-        ["Kündigung", "Abmahnung", "Suspendierung"],
+        ["Kündigung", "Abmahnung", "Suspendierung", "Arbeitsvertrag"],
         key="hr_document_type",
     )
+    if document_type == "Arbeitsvertrag" and fitz is None:
+        st.warning(
+            "Hinweis: `pymupdf` ist nicht installiert – das ausfüllbare Unterschriftsfeld "
+            "kann in diesem Zustand nicht in das PDF eingefügt werden."
+        )
     issuing_department = st.selectbox(
         "Ausstellende Stelle",
         ["Human Resources", "Command & Executive Level"],
@@ -625,7 +792,21 @@ with tab_hr:
         reason_hr = ""
         instructions = ""
 
-        if document_type == "Kündigung":
+        employment_start = document_date
+        employment_term = "unbefristet"
+        probation_days = 14
+        compensation = "gemäß den jeweils geltenden SAMS-Vergütungsregelungen"
+        work_schedule = "Die Dienstplanung erfolgt nach den betrieblichen Erfordernissen und den geltenden SAMS-Dienstanweisungen."
+
+        if document_type == "Arbeitsvertrag":
+            st.subheader("Angaben zum Beschäftigungsverhältnis")
+            employment_start = st.date_input("Beginn des Beschäftigungsverhältnisses", value=date.today(), key="employment_start")
+            employment_term = st.selectbox("Vertragsdauer", ["unbefristet", "befristet bis zu einem gesondert festgelegten Datum"])
+            probation_days = st.number_input("Probezeit (Tage)", min_value=0, max_value=90, value=14, step=1)
+            compensation = st.text_input("Vergütung / Vergütungsregelung", value="gemäß den jeweils geltenden SAMS-Vergütungsregelungen")
+            work_schedule = st.text_area("Dienstzeitregelung", value="Die Dienstplanung erfolgt nach den betrieblichen Erfordernissen und den geltenden SAMS-Dienstanweisungen.", height=75)
+
+        elif document_type == "Kündigung":
             st.subheader("Angaben zur Kündigung")
             termination_kind = st.selectbox(
                 "Art der Kündigung",
@@ -716,6 +897,11 @@ with tab_hr:
                 suspension_type=suspension_type,
                 instructions=instructions,
                 issuing_department=issuing_department,
+                employment_start=employment_start,
+                employment_term=employment_term,
+                probation_days=int(probation_days),
+                compensation=compensation,
+                work_schedule=work_schedule,
             )
             safe_name = employee_name.strip().replace(" ", "_")
             st.session_state["sams_hr_pdf"] = hr_pdf
