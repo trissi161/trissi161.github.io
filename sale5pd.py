@@ -284,15 +284,20 @@ class SAMSDocument(FPDF):
             except Exception:
                 pass
 
-        self.set_xy(34, 5)
+        self.set_xy(34, 6)
         self.set_text_color(*DARK)
         self.set_font("Helvetica", "B", 7.5)
         self.cell(112, 4, "SAN ANDREAS STATE MEDICAL SERVICES  -  EST. 2005")
 
-        self.set_xy(34, 10)
+        self.set_xy(34, 11)
         self.set_text_color(*NAVY)
         self.set_font("Helvetica", "B", 13)
         self.cell(112, 7, self.issuing_department)
+
+        self.set_xy(34, 20)
+        self.set_text_color(*DARK)
+        self.set_font("Helvetica", "", 8)
+        self.cell(112, 4, "PERSONALANGELEGENHEIT")
 
         # Kontaktdaten unverändert nach dem Referenzbriefkopf.
         self.set_xy(145, 3.5)
@@ -352,13 +357,8 @@ class SAMSDocument(FPDF):
         # Keep the signature block together where possible.
         if self.get_y() > 235:
             self.add_page()
-        self.set_font("Helvetica", "", 9)
-        self.set_text_color(*DARK)
-        self.cell(0, 5, f"{city}, den {document_date.strftime('%d.%m.%Y')}",
-                  new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        self.ln(12)
 
-        x, y = 115, self.get_y()
+        x, y = 115, self.get_y() + 18
         signature_font = load_signature_font()
         if signature_font:
             try:
@@ -379,12 +379,16 @@ class SAMSDocument(FPDF):
                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.set_x(x)
         self.set_font("Helvetica", "", 8)
-        self.cell(80, 4, title, align="C")
+        self.cell(80, 4, title, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.set_x(x)
+        self.set_font("Helvetica", "", 8)
+        self.cell(80, 4, f"{city}, den {document_date.strftime('%d.%m.%Y')}", align="C")
 
 
 def build_hr_document(
     document_type: str,
     employee_name: str,
+    employee_gender: str,
     employee_role: str,
     document_date: date,
     issuer_prefix: str,
@@ -403,15 +407,18 @@ def build_hr_document(
 ) -> bytes:
     pdf = SAMSDocument(issuing_department=issuing_department)
     pdf.add_page()
+    is_female = employee_gender == "Frau"
+    person_label = "Mitarbeiterin" if is_female else "Mitarbeiter"
+    salutation = f"Sehr geehrte Frau {employee_name}," if is_female else f"Sehr geehrter Herr {employee_name},"
 
     if document_type == "Kündigung":
         pdf.heading("Kündigung des Dienstverhältnisses")
-        pdf.metadata("Mitarbeiter/in", employee_name)
+        pdf.metadata(person_label, employee_name)
         pdf.metadata("Dienststellung", employee_role or "Nicht angegeben")
         pdf.metadata("Art der Kündigung", termination_kind)
         pdf.metadata("Beendigungsdatum", termination_date.strftime("%d.%m.%Y"))
         pdf.ln(7)
-        pdf.paragraph(f"Sehr geehrte/r {employee_name},")
+        pdf.paragraph(salutation)
         pdf.paragraph(
             f"hiermit teilt das San Andreas State Medical Services mit, dass "
             f"das mit Ihnen bestehende Dienstverhältnis {termination_kind.lower()} "
@@ -431,11 +438,11 @@ def build_hr_document(
 
     elif document_type == "Abmahnung":
         pdf.heading("Abmahnung")
-        pdf.metadata("Mitarbeiter/in", employee_name)
+        pdf.metadata(person_label, employee_name)
         pdf.metadata("Dienststellung", employee_role or "Nicht angegeben")
         pdf.metadata("Datum des Vorfalls", incident_date.strftime("%d.%m.%Y"))
         pdf.ln(7)
-        pdf.paragraph(f"Sehr geehrte/r {employee_name},")
+        pdf.paragraph(salutation)
         pdf.paragraph(
             "hiermit sprechen wir Ihnen eine förmliche Abmahnung aus. "
             "Anlass hierfür ist der nachfolgend beschriebene Vorfall:"
@@ -459,7 +466,7 @@ def build_hr_document(
 
     elif document_type == "Suspendierung":
         pdf.heading("Suspendierung vom Dienst")
-        pdf.metadata("Mitarbeiter/in", employee_name)
+        pdf.metadata(person_label, employee_name)
         pdf.metadata("Dienststellung", employee_role or "Nicht angegeben")
         pdf.metadata("Art der Maßnahme", suspension_type)
         pdf.metadata(
@@ -468,7 +475,7 @@ def build_hr_document(
             + (f"bis {suspension_end.strftime('%d.%m.%Y')}" if suspension_end else "bis auf Weiteres"),
         )
         pdf.ln(7)
-        pdf.paragraph(f"Sehr geehrte/r {employee_name},")
+        pdf.paragraph(salutation)
         pdf.paragraph(
             f"hiermit werden Sie mit Wirkung zum {document_date.strftime('%d.%m.%Y')} "
             f"{suspension_type.lower()} vom aktiven Dienstbetrieb des San Andreas "
@@ -582,6 +589,7 @@ with tab_hr:
 
     with st.form("hr_document_form"):
         st.subheader("Betroffene Person")
+        employee_gender = st.selectbox("Anrede", ["Herr", "Frau"], key="hr_gender")
         employee_name = st.text_input("Name des Mitarbeiters", key="hr_employee")
         employee_role = st.text_input("Dienststellung / Rang", key="hr_role")
         document_date = st.date_input("Ausstellungsdatum", value=date.today(), key="hr_date")
@@ -671,6 +679,7 @@ with tab_hr:
             hr_pdf = build_hr_document(
                 document_type=document_type,
                 employee_name=employee_name.strip(),
+                employee_gender=employee_gender,
                 employee_role=employee_role.strip(),
                 document_date=document_date,
                 issuer_prefix=hr_issuer_prefix.strip(),
