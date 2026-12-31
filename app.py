@@ -1,5 +1,7 @@
 import streamlit as st
 import requests
+import tempfile
+from pathlib import Path
 from io import BytesIO
 from datetime import date
 from fpdf import FPDF
@@ -15,6 +17,10 @@ SAMS_LOGO_URL = "https://r2.fivemanage.com/duNnRRRqkxrMPfikEWhQR/Bild_2026-12-13
 # Optional: URL einer eingescannten Unterschrift eintragen.
 # Leer lassen, wenn keine Bildunterschrift verwendet werden soll.
 SIGNATURE_URL = ""
+MR_DE_HAVILAND_URL = (
+    "https://raw.githubusercontent.com/google/fonts/main/"
+    "ofl/mrdehaviland/MrDeHaviland-Regular.ttf"
+)
 
 SAMS_NAME = "SAN ANDREAS STATE MEDICAL SERVICES"
 NAVY = (0, 14, 43)
@@ -75,6 +81,22 @@ def download_image(url: str):
         return None
 
 
+def load_signature_font():
+    """Lädt Mr De Haviland und legt die TTF lokal im Temp-Verzeichnis ab."""
+    font_path = Path(tempfile.gettempdir()) / "MrDeHaviland-Regular.ttf"
+    if font_path.exists() and font_path.stat().st_size > 1000:
+        return str(font_path)
+    try:
+        response = requests.get(MR_DE_HAVILAND_URL, timeout=12)
+        response.raise_for_status()
+        if len(response.content) < 1000:
+            return None
+        font_path.write_bytes(response.content)
+        return str(font_path)
+    except requests.RequestException:
+        return None
+
+
 class SAMSCertificate(FPDF):
     def __init__(self):
         super().__init__(orientation="L", unit="mm", format="A4")
@@ -120,6 +142,7 @@ class SAMSCertificate(FPDF):
         rank: str,
         group: str,
         legal_basis: str,
+        issuer_prefix: str,
         issuer_name: str,
         issuer_title: str,
         reason: str,
@@ -191,18 +214,21 @@ class SAMSCertificate(FPDF):
         self.set_left_margin(10)
         self.set_right_margin(10)
 
-        # Ausstellungsdatum und Unterschrift
-        self.set_y(151)
-        self.set_font("Helvetica", "", 10)
-        self.set_text_color(*DARK)
-        self.cell(
-            0, 6,
-            f"San Andreas, den {promotion_date.strftime('%d.%m.%Y')}",
-            align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT
-        )
+        # Unterschrift und Ausstellerangaben
+        sig_x, sig_y = 198, 164
+        signature_font = load_signature_font()
 
-        sig_x, sig_y = 198, 180
-        self.add_signature(sig_x, sig_y)
+        # Die handschriftliche Signatur entspricht exakt dem Namensfeld.
+        if signature_font:
+            try:
+                self.add_font("MrDeHaviland", "", signature_font)
+                self.set_xy(sig_x, sig_y - 19)
+                self.set_font("MrDeHaviland", "", 27)
+                self.set_text_color(*NAVY)
+                self.cell(82, 17, issuer_name, align="C")
+            except Exception:
+                signature_font = None
+
         self.set_draw_color(*NAVY)
         self.set_line_width(0.35)
         self.line(sig_x, sig_y, sig_x + 82, sig_y)
@@ -210,10 +236,20 @@ class SAMSCertificate(FPDF):
         self.set_xy(sig_x, sig_y + 2)
         self.set_font("Helvetica", "B", 9)
         self.set_text_color(*NAVY)
-        self.cell(82, 5, issuer_name, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        printed_name = f"{issuer_prefix} {issuer_name}".strip()
+        self.cell(82, 5, printed_name, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
         self.set_x(sig_x)
         self.set_font("Helvetica", "", 8)
         self.cell(82, 4, issuer_title, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+        self.set_x(sig_x)
+        self.set_font("Helvetica", "", 8)
+        self.cell(
+            82, 4,
+            f"Los Santos, den {promotion_date.strftime('%d.%m.%Y')}",
+            align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT
+        )
 
         # Bereichsangabe als dezente Fußzeile
         self.set_xy(18, 185)
@@ -259,8 +295,10 @@ with st.form("certificate_form"):
 
     st.divider()
     st.subheader("Aussteller")
-    issuer_name = st.text_input("Name des Ausstellers", value="")
-    issuer_title = st.text_input("Dienststellung des Ausstellers", value="Leitung des SAMS")
+    issuer_col1, issuer_col2 = st.columns([1, 2])
+    issuer_prefix = issuer_col1.text_input("Titel", placeholder="z. B. Dr. med.")
+    issuer_name = issuer_col2.text_input("Name des Ausstellers", value="")
+    issuer_title = st.text_input("Dienststellung des Ausstellers", value="Chief of Medical Service")
     reason = st.text_input(
         "Zusätzlicher Text (optional)",
         placeholder="z. B. in Anerkennung besonderer Leistungen",
@@ -282,6 +320,7 @@ if submitted:
             rank=rank,
             group=group,
             legal_basis=legal_basis,
+            issuer_prefix=issuer_prefix.strip(),
             issuer_name=issuer_name.strip(),
             issuer_title=issuer_title.strip(),
             reason=reason,
