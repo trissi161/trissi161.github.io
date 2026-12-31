@@ -270,28 +270,51 @@ class SAMSDocument(FPDF):
         self.document_title = ""
 
     def header(self):
-        self.set_fill_color(*NAVY)
-        self.rect(0, 0, 210, 39, "F")
+        # Briefkopf nach dem bereitgestellten SAMS-Beispiel:
+        # weißer Hintergrund, Logo links, Organisationsangaben mittig
+        # und Kontaktdaten rechts; darunter eine doppelte Trennlinie.
+        self.set_fill_color(255, 255, 255)
+        self.rect(0, 0, 210, 34, "F")
 
         logo = download_image(SAMS_LOGO_URL)
         if logo:
             try:
-                self.image(logo, x=13, y=4, h=30)
+                self.image(logo, x=15, y=6, h=21)
             except Exception:
                 pass
 
-        self.set_xy(55, 8)
-        self.set_text_color(255, 255, 255)
-        self.set_font("Helvetica", "B", 15)
-        self.cell(140, 8, "SAN ANDREAS STATE MEDICAL SERVICES")
-        self.set_xy(55, 19)
-        self.set_text_color(*GOLD)
-        self.set_font("Helvetica", "", 9)
-        self.cell(140, 6, "PERSONALABTEILUNG  |  OFFIZIELLES DOKUMENT")
+        self.set_xy(34, 5)
+        self.set_text_color(*DARK)
+        self.set_font("Helvetica", "B", 7.5)
+        self.cell(112, 4, "SAN ANDREAS STATE MEDICAL SERVICES  -  EST. 2005")
+
+        self.set_xy(34, 10)
+        self.set_text_color(*NAVY)
+        self.set_font("Helvetica", "B", 13)
+        self.cell(115, 7, "Human Resources / Command & Executive Level")
+
+        self.set_xy(34, 18)
+        self.set_text_color(*NAVY)
+        self.set_font("Helvetica", "", 7.5)
+        self.cell(115, 5, "Personalabteilung  |  Offizielle Personalangelegenheit")
+
+        self.set_xy(148, 6)
+        self.set_text_color(*DARK)
+        self.set_font("Helvetica", "B", 7)
+        self.cell(47, 4, "Los Santos, San Andreas", align="R")
+        self.set_xy(148, 11)
+        self.set_font("Helvetica", "", 7)
+        self.cell(47, 4, "records@sams.gov", align="R")
+        self.set_xy(148, 16)
+        self.cell(47, 4, "www.sams.gov", align="R")
+
+        self.set_draw_color(*NAVY)
+        self.set_line_width(0.65)
+        self.line(15, 29, 195, 29)
         self.set_draw_color(*GOLD)
-        self.set_line_width(0.7)
-        self.line(15, 42, 195, 42)
-        self.set_y(52)
+        self.set_line_width(0.35)
+        self.line(15, 30.5, 195, 30.5)
+        self.set_y(39)
 
     def footer(self):
         self.set_y(-17)
