@@ -145,7 +145,6 @@ class SAMSCertificate(FPDF):
         issuer_prefix: str,
         issuer_name: str,
         issuer_title: str,
-        reason: str,
     ) -> bytes:
         self.add_page()
         self.draw_frame()
@@ -203,12 +202,6 @@ class SAMSCertificate(FPDF):
             ),
             align="C",
         )
-
-        if reason.strip():
-            self.ln(2)
-            self.set_font("Helvetica", "I", 9)
-            self.set_text_color(*LIGHT_GREY)
-            self.multi_cell(0, 4.5, reason.strip(), align="C")
 
         # Standardränder für Datum und Unterschriftenbereich wiederherstellen.
         self.set_left_margin(10)
