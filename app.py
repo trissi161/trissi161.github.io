@@ -611,35 +611,50 @@ def build_hr_document(
         )
 
     if document_type == "Arbeitsvertrag":
+        # Abschluss und beide Unterschriften als zusammenhängender Block.
+        # Bei zu wenig Platz wird VOR dem Block umgebrochen, niemals zwischen
+        # den einzelnen Zeilen oder Signaturfeldern.
         pdf.ln(4)
-        if pdf.get_y() > 235:
-            pdf.add_page()
         pdf.set_font("Helvetica", "", 9)
         pdf.set_text_color(*DARK)
+        closing_text = pdf._core_font_safe_text(
+            "Mit ihrer Unterschrift bestätigen beide Parteien, den Vertrag gelesen "
+            "und dessen Bedingungen verstanden zu haben."
+        )
+        usable_width = pdf.w - pdf.l_margin - pdf.r_margin
+        closing_height = pdf.multi_cell(usable_width, 5, closing_text, dry_run=True, output="HEIGHT")
+        block_height = closing_height + 22
+        if pdf.get_y() + block_height > pdf.h - pdf.b_margin:
+            pdf.add_page()
         pdf.set_x(pdf.l_margin)
-        pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin, 5, "Mit ihrer Unterschrift bestätigen beide Parteien, den Vertrag gelesen und dessen Bedingungen verstanden zu haben.")
-        pdf.ln(12)
-        left_x, right_x = 15, 112
-        sign_y = pdf.get_y() + 15
+        pdf.multi_cell(usable_width, 5, closing_text)
+        sign_y = pdf.get_y() + 14
+        left_x, right_x = 18, 112
+        col_width = 78
         pdf.set_draw_color(*NAVY)
-        pdf.line(left_x, sign_y, left_x + 78, sign_y)
-        pdf.line(right_x, sign_y, right_x + 78, sign_y)
+        pdf.set_line_width(0.35)
+        pdf.line(left_x, sign_y, left_x + col_width, sign_y)
+        pdf.line(right_x, sign_y, right_x + col_width, sign_y)
+
+        # Linker Block: SAMS-Vertretung
         pdf.set_xy(left_x, sign_y + 2)
         pdf.set_font("Helvetica", "B", 8)
-        pdf.cell(78, 4, f"{issuer_prefix} {issuer_name}".strip(), align="C")
-        pdf.set_xy(left_x, sign_y + 6)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(f"{issuer_prefix} {issuer_name}".strip()), align="C")
+        pdf.set_xy(left_x, sign_y + 7)
         pdf.set_font("Helvetica", "", 8)
-        pdf.cell(78, 4, issuer_title, align="C")
-        pdf.set_xy(left_x, sign_y + 10)
-        pdf.cell(78, 4, f"Für das SAMS – Los Santos, {document_date.strftime('%d.%m.%Y')}", align="C")
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(issuer_title), align="C")
+        pdf.set_xy(left_x, sign_y + 12)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(f"Für das SAMS - Los Santos, {document_date.strftime('%d.%m.%Y')}"), align="C")
+
+        # Rechter Block: Arbeitnehmer
         pdf.set_xy(right_x, sign_y + 2)
         pdf.set_font("Helvetica", "B", 8)
-        pdf.cell(78, 4, employee_name, align="C")
-        pdf.set_xy(right_x, sign_y + 6)
+        pdf.cell(col_width, 4, pdf._core_font_safe_text(employee_name), align="C")
+        pdf.set_xy(right_x, sign_y + 7)
         pdf.set_font("Helvetica", "", 8)
-        pdf.cell(78, 4, "Arbeitnehmer", align="C")
-        pdf.set_xy(right_x, sign_y + 10)
-        pdf.cell(78, 4, "Datum / Unterschrift", align="C")
+        pdf.cell(col_width, 4, "Arbeitnehmer", align="C")
+        pdf.set_xy(right_x, sign_y + 12)
+        pdf.cell(col_width, 4, "Datum / Unterschrift", align="C")
     else:
         pdf.signature_block(
             issuer_prefix, issuer_name, issuer_title, "Los Santos", document_date
